@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using EntityFrameworkCore.CreatedUpdatedDate.Extensions;
 using OsitoPolar.Analytics.Service.Infrastructure.Persistence.EFC.Configuration.Extensions;
 using OsitoPolar.Analytics.Service.Domain.Model.Entities;
+using OsitoPolar.Analytics.Service.Telemetry.Domain;
 using OsitoPolar.Analytics.Service.Shared.Infrastructure.Persistence.EFC.Configuration.Extensions;
 
 namespace OsitoPolar.Analytics.Service.Infrastructure.Persistence.EFC.Configuration;
@@ -14,6 +15,8 @@ public class AnalyticsDbContext(DbContextOptions<AnalyticsDbContext> options) : 
     // Analytics
     public DbSet<TemperatureReading> TemperatureReadings { get; set; }
     public DbSet<EnergyReading> EnergyReadings { get; set; }
+    public DbSet<TelemetryReading> TelemetryReadings { get; set; }
+    public DbSet<TelemetryHourly> TelemetryHourly { get; set; }
 
     protected override void OnConfiguring(DbContextOptionsBuilder builder)
     {
@@ -31,5 +34,9 @@ public class AnalyticsDbContext(DbContextOptions<AnalyticsDbContext> options) : 
 
         // Apply snake_case naming convention
         builder.UseSnakeCaseNamingConvention();
+
+        // Telemetry tables: explicit names/columns, applied after the naming convention
+        // (which would pluralize "telemetry_hourly").
+        builder.ApplyTelemetryConfiguration();
     }
 }

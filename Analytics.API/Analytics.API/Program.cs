@@ -14,6 +14,7 @@ using OsitoPolar.Analytics.Service.Shared.Infrastructure.Tokens.JWT.Configuratio
 using OsitoPolar.Analytics.Service.Shared.Infrastructure.Tokens.JWT.Services;
 using OsitoPolar.Analytics.Service.Shared.Infrastructure.Pipeline.Middleware.Extensions;
 using MassTransit;
+using OsitoPolar.Analytics.Service.Telemetry.Application;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -59,6 +60,16 @@ builder.Services.AddScoped<IAnalyticsRepository, AnalyticsRepository>();
 
 // Dependency Injection - Unit of Work
 builder.Services.AddScoped<OsitoPolar.Analytics.Service.Shared.Domain.Repositories.IUnitOfWork, OsitoPolar.Analytics.Service.Shared.Infrastructure.Persistence.EFC.Repositories.UnitOfWork>();
+
+// Telemetry (time-series ingestion, rollups, retention)
+builder.Services.Configure<TelemetryOptions>(builder.Configuration.GetSection("Telemetry"));
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<TelemetryIngestionService>();
+builder.Services.AddScoped<TelemetryQueryService>();
+builder.Services.AddScoped<TelemetryMaintenance>();
+builder.Services.AddScoped<TelemetryAccess>();
+builder.Services.AddHostedService<TelemetryMaintenanceService>();
 
 // Dependency Injection - Services
 builder.Services.AddScoped<IAnalyticsCommandService, AnalyticsCommandService>();
@@ -111,6 +122,8 @@ builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.AC
 // ===========================
 builder.Services.AddMassTransit(x =>
 {
+    x.AddConsumer<EquipmentReadingsRecordedConsumer>();
+
     // Configure RabbitMQ
     x.UsingRabbitMq((context, cfg) =>
     {

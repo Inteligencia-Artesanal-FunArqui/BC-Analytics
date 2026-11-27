@@ -18,78 +18,6 @@ public class EquipmentHttpFacade : IEquipmentContextFacade
         _logger = logger;
     }
 
-    public async Task<int> GetTotalEquipmentCountAsync()
-    {
-        try
-        {
-            _logger.LogInformation("Fetching total equipment count from Equipment Service");
-
-            var response = await _httpClient.GetAsync("/api/v1/equipment/stats/total");
-
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning("Failed to fetch total equipment count: {StatusCode}", response.StatusCode);
-                return 0;
-            }
-
-            var result = await response.Content.ReadFromJsonAsync<EquipmentCountResponse>();
-            return result?.Count ?? 0;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error while fetching total equipment count");
-            return 0;
-        }
-    }
-
-    public async Task<int> GetEquipmentCountByStatusAsync(string status)
-    {
-        try
-        {
-            _logger.LogInformation("Fetching equipment count by status {Status} from Equipment Service", status);
-
-            var response = await _httpClient.GetAsync($"/api/v1/equipment/stats/by-status/{status}");
-
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning("Failed to fetch equipment count by status {Status}: {StatusCode}", status, response.StatusCode);
-                return 0;
-            }
-
-            var result = await response.Content.ReadFromJsonAsync<EquipmentCountResponse>();
-            return result?.Count ?? 0;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error while fetching equipment count by status {Status}", status);
-            return 0;
-        }
-    }
-
-    public async Task<int> GetEquipmentCountByOwnerAsync(int ownerId)
-    {
-        try
-        {
-            _logger.LogInformation("Fetching equipment count for owner {OwnerId} from Equipment Service", ownerId);
-
-            var response = await _httpClient.GetAsync($"/api/v1/equipment/stats/by-owner/{ownerId}");
-
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning("Failed to fetch equipment count for owner {OwnerId}: {StatusCode}", ownerId, response.StatusCode);
-                return 0;
-            }
-
-            var result = await response.Content.ReadFromJsonAsync<EquipmentCountResponse>();
-            return result?.Count ?? 0;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error while fetching equipment count for owner {OwnerId}", ownerId);
-            return 0;
-        }
-    }
-
     public async Task<EquipmentDto?> GetEquipmentByIdAsync(int equipmentId)
     {
         try
@@ -129,64 +57,6 @@ public class EquipmentHttpFacade : IEquipmentContextFacade
         {
             _logger.LogError(ex, "Error while fetching equipment {EquipmentId}", equipmentId);
             return null;
-        }
-    }
-
-    public async Task<List<int>> GetAllEquipmentIdsAsync()
-    {
-        try
-        {
-            _logger.LogInformation("Fetching all equipment IDs from Equipment Service");
-
-            var response = await _httpClient.GetAsync("/api/v1/equipment/stats/all-ids");
-
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning("Failed to fetch all equipment IDs: {StatusCode}", response.StatusCode);
-                return new List<int>();
-            }
-
-            var result = await response.Content.ReadFromJsonAsync<IdsResponse>();
-            return result?.Ids ?? new List<int>();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error while fetching all equipment IDs");
-            return new List<int>();
-        }
-    }
-
-    public async Task<EquipmentStatsDto> GetEquipmentStatsAsync()
-    {
-        try
-        {
-            _logger.LogInformation("Fetching equipment statistics from Equipment Service");
-
-            var response = await _httpClient.GetAsync("/api/v1/equipment/stats");
-
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning("Failed to fetch equipment statistics: {StatusCode}", response.StatusCode);
-                return new EquipmentStatsDto(0, 0, 0, 0, new Dictionary<string, int>());
-            }
-
-            var result = await response.Content.ReadFromJsonAsync<EquipmentStatsResponse>();
-
-            if (result == null)
-                return new EquipmentStatsDto(0, 0, 0, 0, new Dictionary<string, int>());
-
-            return new EquipmentStatsDto(
-                result.TotalEquipment,
-                result.AvailableEquipment,
-                result.InUseEquipment,
-                result.UnderMaintenanceEquipment,
-                result.EquipmentByType ?? new Dictionary<string, int>()
-            );
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error while fetching equipment statistics");
-            return new EquipmentStatsDto(0, 0, 0, 0, new Dictionary<string, int>());
         }
     }
 
@@ -350,14 +220,6 @@ internal record EquipmentResponse(
     decimal? OptimalTemperatureMin,
     decimal? OptimalTemperatureMax,
     decimal? EnergyConsumptionRating
-);
-
-internal record EquipmentStatsResponse(
-    int TotalEquipment,
-    int AvailableEquipment,
-    int InUseEquipment,
-    int UnderMaintenanceEquipment,
-    Dictionary<string, int>? EquipmentByType
 );
 
 internal record ExistsResponse(bool Exists);
