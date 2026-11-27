@@ -3,11 +3,13 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using OsitoPolar.Analytics.Service.Infrastructure.Persistence.EFC.Configuration;
+using OsitoPolar.Analytics.Service.Ml;
 using OsitoPolar.Analytics.Service.Ml.Application;
 using OsitoPolar.Analytics.Service.Ml.Domain;
 using OsitoPolar.Analytics.Service.Ml.Infrastructure;
@@ -228,6 +230,14 @@ public class MlServicesTests
 
 public class MlCoordinatorTests
 {
+    internal sealed class LifetimeProbe : IHostApplicationLifetime
+    {
+        public CancellationToken ApplicationStarted => CancellationToken.None;
+        public CancellationToken ApplicationStopping => CancellationToken.None;
+        public CancellationToken ApplicationStopped => CancellationToken.None;
+        public void StopApplication() { }
+    }
+
     private sealed class Lifetime : IHostApplicationLifetime
     {
         public CancellationToken ApplicationStarted => CancellationToken.None;
@@ -356,5 +366,34 @@ public class MlControllerTests
         var r = Assert.IsType<AcceptedResult>(c.Retrain());
         Assert.Equal(202, r.StatusCode);
         Assert.NotNull(r.Value);
+    }
+}
+
+public class MlWiringTests
+{
+    [Fact]
+    public void AddMlAnalytics_ResolvesTheWholeGraph_WithScopeValidation()
+    {
+        var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ML:TrainingEnabled"] = "false" }).Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddMemoryCache();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IHostApplicationLifetime, MlCoordinatorTests.LifetimeProbe>();
+        var facades = new MlFacades();
+        services.AddSingleton<IEquipmentContextFacade>(facades);
+        services.AddSingleton<IProfilesContextFacade>(facades);
+        services.AddDbContext<AnalyticsDbContext>(o => o.UseSqlite("DataSource=:memory:"));
+        services.AddMlAnalytics(config);
+
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+        using var scope = provider.CreateScope();
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<ForecastService>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<AnomalyScanner>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<RiskService>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<ModelTrainingService>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<EquipmentReadAccess>());
+        Assert.NotNull(provider.GetRequiredService<TrainingCoordinator>());
+        Assert.Contains(provider.GetServices<IHostedService>(), s => s is ModelTrainingHostedService);
     }
 }

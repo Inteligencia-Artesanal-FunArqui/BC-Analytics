@@ -89,6 +89,7 @@ public class MlRiskModelTests(ITestOutputHelper output)
     {
         var m = Trained.Value.result.Metrics;
         output.WriteLine(string.Join(", ", m.Select(kv => $"{kv.Key}={kv.Value}")));
+        output.WriteLine($"peak working set so far: {System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64 / 1048576} MB (test host, incl. synthetic generation + FastTree)");
         Assert.True(m["auc"] >= 0.90, $"AUC {m["auc"]}");
         Assert.True(m["f1"] >= 0.70, $"F1 {m["f1"]}");
         Assert.True(m["train_samples"] > 500);
