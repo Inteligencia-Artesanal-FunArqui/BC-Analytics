@@ -11,7 +11,8 @@ namespace OsitoPolar.Analytics.Service.Telemetry.Interfaces;
 [Authorize]
 [ApiController]
 [Produces(MediaTypeNames.Application.Json)]
-public class TelemetryController(TelemetryIngestionService ingestion, TelemetryAccess access, IOptions<TelemetryOptions> options)
+public class TelemetryController(TelemetryIngestionService ingestion, TelemetryAccess access, IOptions<TelemetryOptions> options,
+    ITemperatureObservedPublisher observed, ILogger<TelemetryController>? logger = null)
     : ControllerBase
 {
     /// <summary>Ingest one reading. Replays are ignored (counted as duplicates).</summary>
@@ -31,6 +32,7 @@ public class TelemetryController(TelemetryIngestionService ingestion, TelemetryA
         if (error != null) return Fail(400, "Invalid reading", error);
 
         var result = await ingestion.IngestAsync([input], HttpContext.RequestAborted);
+        await NotifyAsync(result);
         return new ObjectResult(result) { StatusCode = 202 };
     }
 
@@ -48,6 +50,7 @@ public class TelemetryController(TelemetryIngestionService ingestion, TelemetryA
             return Fail(403, "Forbidden", "You cannot write readings for one or more of these equipments.");
 
         var result = await ingestion.IngestAsync(body, HttpContext.RequestAborted);
+        await NotifyAsync(result);
         if (result.Accepted == 0 && result.Duplicates == 0 && result.Rejected.Count > 0)
         {
             var problem = new ProblemDetails { Status = 400, Title = "Invalid batch", Detail = "Every reading in the batch was rejected." };
@@ -55,6 +58,22 @@ public class TelemetryController(TelemetryIngestionService ingestion, TelemetryA
             return new ObjectResult(problem) { StatusCode = 400 };
         }
         return new ObjectResult(result) { StatusCode = 202 };
+    }
+
+    /// <summary>Best effort: the readings are already stored, a bus outage must not fail the ingest.</summary>
+    private async Task NotifyAsync(IngestResult result)
+    {
+        if (result.LatestTemperatures.Count == 0) return;
+        try
+        {
+            await observed.PublishAsync(result.LatestTemperatures.Select(t => new OsitoPolar.Shared.Events.Events.EquipmentTemperatureObserved
+            { EquipmentId = t.EquipmentId, Temperature = t.Value, ObservedAt = DateTime.SpecifyKind(t.Ts, DateTimeKind.Utc) }).ToList(),
+                HttpContext.RequestAborted);
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning(ex, "EquipmentTemperatureObserved publish failed; Equipment will catch up on the next batch.");
+        }
     }
 
     private static ObjectResult Fail(int status, string title, string? detail = null) =>

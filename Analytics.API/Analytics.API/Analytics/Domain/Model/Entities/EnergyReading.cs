@@ -27,4 +27,10 @@ public partial class EnergyReading
         Consumption = consumption;
         Unit = unit;
     }
+
+    public EnergyReading(int equipmentId, decimal consumption, string unit, DateTimeOffset timestamp)
+        : this(equipmentId, consumption, unit)
+    {
+        Timestamp = timestamp;
+    }
 }

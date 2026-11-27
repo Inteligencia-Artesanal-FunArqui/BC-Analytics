@@ -2,7 +2,7 @@ using System.Net.Mime;
 using Microsoft.AspNetCore.Mvc;
 using Swashbuckle.AspNetCore.Annotations;
 using OsitoPolar.Analytics.Service.Domain.Model.Aggregates;
-using OsitoPolar.Analytics.Service.Domain.Repositories;
+using OsitoPolar.Analytics.Service.Telemetry.Application;
 using User = OsitoPolar.Analytics.Service.Shared.Domain.Model.User;
 using OsitoPolar.Analytics.Service.Shared.Interfaces.ACL;
 using OsitoPolar.Analytics.Service.Infrastructure.Pipeline.Middleware.Attributes;
@@ -20,16 +20,16 @@ namespace OsitoPolar.Analytics.Service.Interfaces.REST;
 [SwaggerTag("Advanced Analytics - Health, Anomalies, Costs, Maintenance")]
 public class AdvancedAnalyticsController : ControllerBase
 {
-    private readonly IAnalyticsRepository _analyticsRepository;
+    private readonly TelemetrySeriesSource _series;
     private readonly IEquipmentContextFacade _equipmentFacade;
     private readonly IProfilesContextFacade _profilesFacade;
 
     public AdvancedAnalyticsController(
-        IAnalyticsRepository analyticsRepository,
+        TelemetrySeriesSource series,
         IEquipmentContextFacade equipmentFacade,
         IProfilesContextFacade profilesFacade)
     {
-        _analyticsRepository = analyticsRepository;
+        _series = series;
         _equipmentFacade = equipmentFacade;
         _profilesFacade = profilesFacade;
     }
@@ -92,12 +92,8 @@ public class AdvancedAnalyticsController : ControllerBase
 
         try
         {
-            var cutoff = DateTimeOffset.UtcNow.AddDays(-days);
-            var readings = await _analyticsRepository.FindTemperatureReadingsByDateRangeAsync(
-                equipmentId,
-                cutoff,
-                DateTimeOffset.UtcNow
-            );
+            // Reads the B4 telemetry tables (the legacy temperature tables no longer receive data).
+            var readings = await _series.GetTemperaturesAsync(equipmentId, days, HttpContext.RequestAborted);
 
             var readingsList = readings.ToList();
             var health = EquipmentAnalytics.CalculateHealth(readingsList);
@@ -132,23 +128,15 @@ public class AdvancedAnalyticsController : ControllerBase
 
         try
         {
-            // Current period
-            var currentStart = DateTimeOffset.UtcNow.AddDays(-days);
-            var currentReadings = await _analyticsRepository.FindEnergyReadingsByEquipmentIdAsync(
-                equipmentId,
-                days * 24
-            );
-
-            // Previous period
-            var previousStart = currentStart.AddDays(-days);
-            var previousReadings = (await _analyticsRepository.FindEnergyReadingsByEquipmentIdAsync(
-                equipmentId,
-                days * 24 * 2
-            )).Where(r => r.Timestamp < currentStart);
+            days = Math.Clamp(days, 1, TelemetryLimits.MaxDays);
+            var now = _series.UtcNow;
+            var currentStart = now.AddDays(-days);
+            var currentReadings = await _series.GetEnergyAsync(equipmentId, currentStart, now.AddHours(1), HttpContext.RequestAborted);
+            var previousReadings = await _series.GetEnergyAsync(equipmentId, currentStart.AddDays(-days), currentStart, HttpContext.RequestAborted);
 
             var costAnalysis = EquipmentAnalytics.CalculateCosts(
-                currentReadings.ToList(),
-                previousReadings.ToList(),
+                currentReadings,
+                previousReadings,
                 rate
             );
 

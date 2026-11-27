@@ -71,6 +71,8 @@ builder.Services.AddMemoryCache();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<TelemetryIngestionService>();
 builder.Services.AddScoped<TelemetryQueryService>();
+builder.Services.AddScoped<TelemetrySeriesSource>();
+builder.Services.AddScoped<ITemperatureObservedPublisher, MassTransitTemperatureObservedPublisher>();
 builder.Services.AddScoped<TelemetryMaintenance>();
 builder.Services.AddScoped<TelemetryAccess>();
 builder.Services.AddHostedService<TelemetryMaintenanceService>();

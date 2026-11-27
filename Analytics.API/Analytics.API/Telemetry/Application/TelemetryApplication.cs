@@ -21,7 +21,14 @@ public record ReadingInput(int EquipmentId, string? Metric, double? Value, strin
 
 public record RejectedReading(int Index, string Reason);
 
-public record IngestResult(int Accepted, int Duplicates, List<RejectedReading> Rejected);
+public record IngestResult(int Accepted, int Duplicates, List<RejectedReading> Rejected)
+{
+    /// <summary>Newest accepted temperature per equipment in this call (internal: feeds EquipmentTemperatureObserved).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<LatestTemperature> LatestTemperatures { get; init; } = [];
+}
+
+public record LatestTemperature(int EquipmentId, double Value, DateTime Ts);
 
 /// <summary>Clamps query windows so one call can never scan unbounded data.</summary>
 public static class TelemetryLimits
@@ -121,7 +128,11 @@ public class TelemetryIngestionService(AnalyticsDbContext db, IOptions<Telemetry
             }
         }
 
-        return new IngestResult(accepted, duplicates, rejected);
+        var latest = fresh.Where(r => r.Metric == TelemetryMetrics.Temperature)
+            .GroupBy(r => r.EquipmentId)
+            .Select(g => g.MaxBy(r => r.Ts)!)
+            .Select(r => new LatestTemperature(r.EquipmentId, r.Value, r.Ts)).ToList();
+        return new IngestResult(accepted, duplicates, rejected) { LatestTemperatures = latest };
     }
 }
 
@@ -264,5 +275,49 @@ public class TelemetryMaintenance(AnalyticsDbContext db, IOptions<TelemetryOptio
             total += await db.Set<TelemetryReading>().Where(r => ids.Contains(r.Id)).ExecuteDeleteAsync(ct);
         }
         return total;
+    }
+}
+
+/// <summary>Builds the series the health and cost calculators need from the B4 telemetry tables (raw temperature, hourly energy).</summary>
+public class TelemetrySeriesSource(AnalyticsDbContext db, TimeProvider clock)
+{
+    /// <summary>Temperature samples of the last <paramref name="days"/> days (newest 5000 at most).</summary>
+    public async Task<List<OsitoPolar.Analytics.Service.Domain.Model.Entities.TemperatureReading>> GetTemperaturesAsync(
+        int equipmentId, int days, CancellationToken ct = default)
+    {
+        var cutoff = clock.GetUtcNow().UtcDateTime.AddDays(-TelemetryLimits.Days(days));
+        var rows = await db.Set<TelemetryReading>().AsNoTracking()
+            .Where(r => r.EquipmentId == equipmentId && r.Metric == TelemetryMetrics.Temperature && r.Ts >= cutoff)
+            .OrderByDescending(r => r.Ts).Take(TelemetryLimits.MaxLimit)
+            .Select(r => new { r.Value, r.Ts }).ToListAsync(ct);
+        return rows.Select(r => new OsitoPolar.Analytics.Service.Domain.Model.Entities.TemperatureReading(
+            equipmentId, (decimal)r.Value, new DateTimeOffset(DateTime.SpecifyKind(r.Ts, DateTimeKind.Utc)))).ToList();
+    }
+
+    /// <summary>Energy per hour in [from, to): the hourly rollup holds count and average, so kWh = avg * count.</summary>
+    public async Task<List<OsitoPolar.Analytics.Service.Domain.Model.Entities.EnergyReading>> GetEnergyAsync(
+        int equipmentId, DateTime fromUtc, DateTime toUtc, CancellationToken ct = default)
+    {
+        var rows = await db.Set<TelemetryHourly>().AsNoTracking()
+            .Where(h => h.EquipmentId == equipmentId && h.Metric == TelemetryMetrics.Energy && h.Hour >= fromUtc && h.Hour < toUtc)
+            .ToListAsync(ct);
+        return rows.Select(h => new OsitoPolar.Analytics.Service.Domain.Model.Entities.EnergyReading(
+            equipmentId, (decimal)(h.Avg * h.Count), "kwh", new DateTimeOffset(DateTime.SpecifyKind(h.Hour, DateTimeKind.Utc)))).ToList();
+    }
+
+    public DateTime UtcNow => clock.GetUtcNow().UtcDateTime;
+}
+
+/// <summary>Tells Equipment the newest temperature of a batch so its CurrentTemperature follows telemetry.</summary>
+public interface ITemperatureObservedPublisher
+{
+    Task PublishAsync(IReadOnlyList<OsitoPolar.Shared.Events.Events.EquipmentTemperatureObserved> events, CancellationToken ct = default);
+}
+
+public class MassTransitTemperatureObservedPublisher(MassTransit.IPublishEndpoint endpoint) : ITemperatureObservedPublisher
+{
+    public async Task PublishAsync(IReadOnlyList<OsitoPolar.Shared.Events.Events.EquipmentTemperatureObserved> events, CancellationToken ct = default)
+    {
+        foreach (var e in events) await endpoint.Publish(e, ct);
     }
 }

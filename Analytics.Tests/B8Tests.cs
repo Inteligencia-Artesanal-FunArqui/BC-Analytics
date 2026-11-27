@@ -10,6 +10,7 @@ using OsitoPolar.Analytics.Service.Telemetry.Application;
 using OsitoPolar.Analytics.Service.Telemetry.Domain;
 using OsitoPolar.Analytics.Service.Telemetry.Interfaces;
 using OsitoPolar.Shared.Events.Events;
+using OsitoPolar.Analytics.Service.Shared.Infrastructure.Tokens.JWT.Services;
 using Xunit;
 
 namespace Analytics.Tests;
