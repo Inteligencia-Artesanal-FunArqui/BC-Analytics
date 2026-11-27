@@ -8,8 +8,7 @@ using OsitoPolar.Analytics.Service.Shared.Infrastructure.Tokens.JWT.Configuratio
 namespace OsitoPolar.Analytics.Service.Shared.Infrastructure.Tokens.JWT.Services;
 
 /// <summary>
-/// Token service for JWT validation
-/// Uses the same secret as IAM Service to validate tokens
+/// Validates HS256 JWTs signed by the IAM service (shared secret).
 /// </summary>
 public class TokenService : ITokenService
 {
@@ -20,12 +19,12 @@ public class TokenService : ITokenService
         _tokenSettings = tokenSettings.Value;
     }
 
-    /// <summary>
-    /// Validate a JWT token and extract the user ID
-    /// </summary>
-    /// <param name="token">The JWT token to validate</param>
-    /// <returns>The user ID if valid, null otherwise</returns>
     public async Task<int?> ValidateToken(string token)
+    {
+        return (await ValidateTokenPrincipal(token))?.UserId;
+    }
+
+    public async Task<TokenPrincipal?> ValidateTokenPrincipal(string token)
     {
         if (string.IsNullOrEmpty(token))
             return null;
@@ -35,7 +34,7 @@ public class TokenService : ITokenService
 
         try
         {
-            var tokenValidationResult = await tokenHandler.ValidateTokenAsync(token, new TokenValidationParameters
+            var result = await tokenHandler.ValidateTokenAsync(token, new TokenValidationParameters
             {
                 ValidateIssuerSigningKey = true,
                 IssuerSigningKey = new SymmetricSecurityKey(key),
@@ -44,14 +43,38 @@ public class TokenService : ITokenService
                 ClockSkew = TimeSpan.Zero
             });
 
-            var jwtToken = (JsonWebToken)tokenValidationResult.SecurityToken;
-            var userId = int.Parse(jwtToken.Claims.First(claim => claim.Type == ClaimTypes.Sid).Value);
-            return userId;
+            if (!result.IsValid || result.SecurityToken is not JsonWebToken jwt)
+                return null;
+
+            if (!IssuerAndAudienceAccepted(jwt))
+                return null;
+
+            var sid = jwt.Claims.FirstOrDefault(c => c.Type == ClaimTypes.Sid)?.Value;
+            if (!int.TryParse(sid, out var userId))
+                return null;
+
+            var role = jwt.Claims.FirstOrDefault(c => c.Type == ClaimTypes.Role)?.Value ?? string.Empty;
+            return new TokenPrincipal(userId, role.ToLowerInvariant());
         }
         catch (Exception e)
         {
-            Console.WriteLine($"[TokenService] Token validation failed: {e.Message}");
+            Console.WriteLine($"[TokenService] Token validation failed: {e.GetType().Name}");
             return null;
         }
+    }
+
+    private bool IssuerAndAudienceAccepted(JsonWebToken jwt)
+    {
+        var hasIssuer = !string.IsNullOrEmpty(jwt.Issuer);
+        var audiences = jwt.Audiences.ToList();
+        var hasAudience = audiences.Count > 0;
+
+        if (_tokenSettings.RequireIssuer && (!hasIssuer || !hasAudience))
+            return false;
+        if (hasIssuer && jwt.Issuer != _tokenSettings.Issuer)
+            return false;
+        if (hasAudience && !audiences.Contains(_tokenSettings.Audience))
+            return false;
+        return true;
     }
 }

@@ -5,10 +5,9 @@ namespace OsitoPolar.Analytics.Service.Shared.Infrastructure.Tokens.JWT.Services
 /// </summary>
 public interface ITokenService
 {
-    /// <summary>
-    /// Validate a JWT token and extract the user ID
-    /// </summary>
-    /// <param name="token">The JWT token to validate</param>
-    /// <returns>The user ID if valid, null otherwise</returns>
+    /// <summary>Validate a JWT and return the user id, or null if invalid.</summary>
     Task<int?> ValidateToken(string token);
+
+    /// <summary>Validate a JWT and return user id + role, or null if invalid.</summary>
+    Task<TokenPrincipal?> ValidateTokenPrincipal(string token);
 }

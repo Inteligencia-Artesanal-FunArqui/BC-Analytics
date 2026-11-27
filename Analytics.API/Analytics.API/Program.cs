@@ -52,6 +52,7 @@ builder.Services.Configure<TokenSettings>(builder.Configuration.GetSection("Toke
 if (string.IsNullOrWhiteSpace(builder.Configuration["TokenSettings:Secret"]))
     throw new InvalidOperationException("TokenSettings__Secret is not configured (set it via environment).");
 builder.Services.AddScoped<ITokenService, TokenService>();
+builder.Services.AddTransient<ServiceTokenHandler>();
 
 // Dependency Injection - Repositories
 builder.Services.AddScoped<IAnalyticsRepository, AnalyticsRepository>();
@@ -73,7 +74,7 @@ builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.AC
     client.BaseAddress = new Uri(profilesUrl);
     client.Timeout = TimeSpan.FromSeconds(30);
     client.DefaultRequestHeaders.Add("User-Agent", "Analytics-Service/1.0");
-});
+}).AddHttpMessageHandler<ServiceTokenHandler>();
 
 builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.ACL.IEquipmentContextFacade,
     OsitoPolar.Analytics.Service.Application.ACL.Services.EquipmentHttpFacade>(client =>
@@ -83,7 +84,7 @@ builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.AC
     client.BaseAddress = new Uri(equipmentUrl);
     client.Timeout = TimeSpan.FromSeconds(30);
     client.DefaultRequestHeaders.Add("User-Agent", "Analytics-Service/1.0");
-});
+}).AddHttpMessageHandler<ServiceTokenHandler>();
 
 builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.ACL.IWorkOrdersContextFacade,
     OsitoPolar.Analytics.Service.Application.ACL.Services.WorkOrdersHttpFacade>(client =>
@@ -93,7 +94,7 @@ builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.AC
     client.BaseAddress = new Uri(workOrdersUrl);
     client.Timeout = TimeSpan.FromSeconds(30);
     client.DefaultRequestHeaders.Add("User-Agent", "Analytics-Service/1.0");
-});
+}).AddHttpMessageHandler<ServiceTokenHandler>();
 
 builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.ACL.ISubscriptionsContextFacade,
     OsitoPolar.Analytics.Service.Application.ACL.Services.SubscriptionsHttpFacade>(client =>
@@ -103,7 +104,7 @@ builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.AC
     client.BaseAddress = new Uri(subscriptionsUrl);
     client.Timeout = TimeSpan.FromSeconds(30);
     client.DefaultRequestHeaders.Add("User-Agent", "Analytics-Service/1.0");
-});
+}).AddHttpMessageHandler<ServiceTokenHandler>();
 
 // ===========================
 // MassTransit + RabbitMQ Configuration
