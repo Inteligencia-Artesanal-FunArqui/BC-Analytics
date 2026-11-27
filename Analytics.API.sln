@@ -1,6 +1,6 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Analytics.API", "Analytics.API\Analytics.API.csproj", "{AC9A0BCF-579B-4A70-B95C-E243340C33BD}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Analytics.API", "Analytics.API\Analytics.API\Analytics.API.csproj", "{AC9A0BCF-579B-4A70-B95C-E243340C33BD}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
