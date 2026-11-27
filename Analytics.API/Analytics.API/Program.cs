@@ -109,6 +109,9 @@ builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.AC
 // ===========================
 builder.Services.AddMassTransit(x =>
 {
+    // One queue per service+consumer ("analytics-<Message>"): the default name is the consumer class name, so two services with a same-named consumer would compete for one queue and split the messages.
+    x.SetEndpointNameFormatter(new DefaultEndpointNameFormatter("analytics-", includeNamespace: false));
+
     x.AddConsumer<EquipmentReadingsRecordedConsumer>();
 
     // Configure RabbitMQ
