@@ -11,7 +11,7 @@ namespace OsitoPolar.Analytics.Service.Interfaces.REST;
 
 /// <summary>
 /// Advanced Analytics Controller
-/// Provides health scores, anomaly detection, cost analysis, and maintenance forecasts
+/// Provides health scores and cost analysis (anomalies, forecast and maintenance-forecast are served by Ml.Interfaces.MlController)
 /// </summary>
 [Authorize]
 [ApiController]
@@ -112,45 +112,6 @@ public class AdvancedAnalyticsController : ControllerBase
     }
 
     /// <summary>
-    /// Detect temperature anomalies
-    /// </summary>
-    [HttpGet("{equipmentId:int}/anomalies")]
-    [SwaggerOperation(
-        Summary = "Detect Temperature Anomalies",
-        Description = "Detects unusual temperature patterns like door open, compressor failure, or power outage",
-        OperationId = "DetectAnomalies")]
-    [SwaggerResponse(StatusCodes.Status200OK, "Anomaly detection complete")]
-    [SwaggerResponse(StatusCodes.Status404NotFound, "Equipment not found")]
-    [SwaggerResponse(StatusCodes.Status403Forbidden, "Access denied")]
-    public async Task<IActionResult> DetectAnomalies(
-        int equipmentId,
-        [FromQuery] int hours = 24)
-    {
-        var (error, _, _) = await VerifyOwnership(equipmentId);
-        if (error != null) return error;
-
-        try
-        {
-            var tempRange = await _equipmentFacade.GetEquipmentOptimalTemperatureRange(equipmentId);
-            var readings = await _analyticsRepository.FindTemperatureReadingsByEquipmentIdAsync(equipmentId, hours);
-
-            var readingsList = readings.ToList();
-            var anomaly = EquipmentAnalytics.DetectAnomalies(
-                readingsList,
-                tempRange!.Value.minTemp,
-                tempRange.Value.maxTemp
-            );
-
-            return Ok(anomaly);
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[AdvancedAnalytics] Error detecting anomalies: {ex.Message}");
-            return BadRequest(new { message = ex.Message });
-        }
-    }
-
-    /// <summary>
     /// Get cost analysis
     /// </summary>
     [HttpGet("{equipmentId:int}/costs")]
@@ -196,50 +157,6 @@ public class AdvancedAnalyticsController : ControllerBase
         catch (Exception ex)
         {
             Console.WriteLine($"[AdvancedAnalytics] Error calculating costs: {ex.Message}");
-            return BadRequest(new { message = ex.Message });
-        }
-    }
-
-    /// <summary>
-    /// Get maintenance forecast
-    /// </summary>
-    [HttpGet("{equipmentId:int}/maintenance-forecast")]
-    [SwaggerOperation(
-        Summary = "Get Maintenance Forecast",
-        Description = "Predicts maintenance needs using temperature variance, trends, and equipment age (rule-based, no ML)",
-        OperationId = "GetMaintenanceForecast")]
-    [SwaggerResponse(StatusCodes.Status200OK, "Forecast calculated")]
-    [SwaggerResponse(StatusCodes.Status404NotFound, "Equipment not found")]
-    [SwaggerResponse(StatusCodes.Status403Forbidden, "Access denied")]
-    public async Task<IActionResult> GetMaintenanceForecast(
-        int equipmentId,
-        [FromQuery] int days = 30)
-    {
-        var (error, _, _) = await VerifyOwnership(equipmentId);
-        if (error != null) return error;
-
-        try
-        {
-            var equipmentData = await _equipmentFacade.GetEquipmentMaintenanceData(equipmentId);
-            var cutoff = DateTimeOffset.UtcNow.AddDays(-days);
-            var readings = await _analyticsRepository.FindTemperatureReadingsByDateRangeAsync(
-                equipmentId,
-                cutoff,
-                DateTimeOffset.UtcNow
-            );
-
-            var forecast = EquipmentAnalytics.ForecastMaintenance(
-                readings.ToList(),
-                equipmentData!.Value.installationDate,
-                equipmentData.Value.minTemp,
-                equipmentData.Value.maxTemp
-            );
-
-            return Ok(forecast);
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[AdvancedAnalytics] Error forecasting maintenance: {ex.Message}");
             return BadRequest(new { message = ex.Message });
         }
     }

@@ -15,6 +15,10 @@ using OsitoPolar.Analytics.Service.Shared.Infrastructure.Tokens.JWT.Services;
 using OsitoPolar.Analytics.Service.Shared.Infrastructure.Pipeline.Middleware.Extensions;
 using MassTransit;
 using OsitoPolar.Analytics.Service.Telemetry.Application;
+using OsitoPolar.Analytics.Service.Ml.Application;
+using OsitoPolar.Analytics.Service.Ml.Domain;
+using OsitoPolar.Analytics.Service.Ml.Infrastructure;
+using OsitoPolar.Analytics.Service.Ml.Interfaces;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -70,6 +74,21 @@ builder.Services.AddScoped<TelemetryQueryService>();
 builder.Services.AddScoped<TelemetryMaintenance>();
 builder.Services.AddScoped<TelemetryAccess>();
 builder.Services.AddHostedService<TelemetryMaintenanceService>();
+
+// ML: forecasting, anomaly detection, maintenance risk (models trained off the request path)
+builder.Services.Configure<MlOptions>(builder.Configuration.GetSection("ML"));
+builder.Services.AddSingleton<ITemperatureForecaster, MlNetSsaForecaster>();
+builder.Services.AddSingleton<IAnomalyDetector, MlNetAnomalyDetector>();
+builder.Services.AddSingleton<RuleBasedMaintenanceRiskModel>();
+builder.Services.AddScoped<MlDataSource>();
+builder.Services.AddScoped<ModelStore>();
+builder.Services.AddScoped<ForecastService>();
+builder.Services.AddScoped<AnomalyScanner>();
+builder.Services.AddScoped<RiskService>();
+builder.Services.AddScoped<ModelTrainingService>();
+builder.Services.AddScoped<EquipmentReadAccess>();
+builder.Services.AddSingleton<TrainingCoordinator>();
+builder.Services.AddHostedService<ModelTrainingHostedService>();
 
 // Dependency Injection - Services
 builder.Services.AddScoped<IAnalyticsCommandService, AnalyticsCommandService>();

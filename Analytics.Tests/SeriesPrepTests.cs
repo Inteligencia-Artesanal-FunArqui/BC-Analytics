@@ -54,6 +54,15 @@ public class SeriesPrepTests
     }
 
     [Fact]
+    public void Resample_DataEndedLongBeforeWindowEnd_IsInsufficient()
+    {
+        // 300 good bins, then 60 empty bins (15 h of silence) before the window end
+        var s = SeriesPrep.Resample(Every(15, 300, i => i), T0, T0.AddMinutes(15 * 360), Step, maxFillSteps: 8, minPoints: 10);
+        Assert.False(s.Sufficient);
+        Assert.Contains("recent", s.Reason);
+    }
+
+    [Fact]
     public void Resample_NoData_IsInsufficient() =>
         Assert.False(SeriesPrep.Resample([], T0, T0.AddDays(2), Step).Sufficient);
 

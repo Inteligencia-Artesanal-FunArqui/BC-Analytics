@@ -54,6 +54,7 @@ public static class SeriesPrep
         var end = bins - 1;
         while (end >= 0 && float.IsNaN(values[end])) end--;
         if (end < 0) return RegularSeries.Insufficient(start, step, "no data in window");
+        if (end < bins - 1) return RegularSeries.Insufficient(start, step, "no recent data (series ended before the window end)");
         var begin = end;
         while (begin > 0 && !float.IsNaN(values[begin - 1])) begin--;
         var len = end - begin + 1;
