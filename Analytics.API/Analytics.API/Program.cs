@@ -168,7 +168,8 @@ using (var scope = app.Services.CreateScope())
     var context = services.GetRequiredService<AnalyticsDbContext>();
     try
     {
-        context.Database.EnsureCreated();
+        if (builder.Configuration.GetValue<bool>("Database:UseMigrations")) context.Database.Migrate(); // baseline first, see SCHEMA-CHANGES.md
+        else context.Database.EnsureCreated();
         Console.WriteLine("✅ Database connection successful and schema ensured");
     }
     catch (Exception ex)
