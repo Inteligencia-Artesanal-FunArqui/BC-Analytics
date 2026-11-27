@@ -8,4 +8,10 @@
     <RootNamespace>TelemetrySimulator</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- the deterministic generator lives in the API (also trains the risk model) -->
+    <ProjectReference Include="../../Analytics.API/Analytics.API/Analytics.API.csproj" />
+    <Using Include="OsitoPolar.Analytics.Service.Ml.Synthetic" />
+  </ItemGroup>
+
 </Project>

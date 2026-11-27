@@ -1,4 +1,4 @@
-namespace TelemetrySimulator;
+namespace OsitoPolar.Analytics.Service.Ml.Synthetic;
 
 public enum EquipmentKind { Freezer, Refrigerator, ColdRoom }
 

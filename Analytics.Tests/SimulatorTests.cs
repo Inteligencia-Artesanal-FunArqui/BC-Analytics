@@ -1,5 +1,6 @@
 using System.Net;
 using TelemetrySimulator;
+using OsitoPolar.Analytics.Service.Ml.Synthetic;
 using Xunit;
 
 namespace Analytics.Tests;
