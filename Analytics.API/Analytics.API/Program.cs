@@ -1,3 +1,6 @@
+using OsitoPolar.Shared.Caching;
+using OsitoPolar.Shared.Resilience;
+using OsitoPolar.Shared.Health;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
 using Pomelo.EntityFrameworkCore.MySql.Infrastructure;
@@ -89,7 +92,7 @@ builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.AC
     client.BaseAddress = new Uri(profilesUrl);
     client.Timeout = TimeSpan.FromSeconds(30);
     client.DefaultRequestHeaders.Add("User-Agent", "Analytics-Service/1.0");
-}).AddHttpMessageHandler<ServiceTokenHandler>();
+}).AddOsitoResilience().AddHttpMessageHandler<ServiceTokenHandler>();
 
 builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.ACL.IEquipmentContextFacade,
     OsitoPolar.Analytics.Service.Application.ACL.Services.EquipmentHttpFacade>(client =>
@@ -99,7 +102,7 @@ builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.AC
     client.BaseAddress = new Uri(equipmentUrl);
     client.Timeout = TimeSpan.FromSeconds(30);
     client.DefaultRequestHeaders.Add("User-Agent", "Analytics-Service/1.0");
-}).AddHttpMessageHandler<ServiceTokenHandler>();
+}).AddOsitoResilience().AddHttpMessageHandler<ServiceTokenHandler>();
 
 builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.ACL.IWorkOrdersContextFacade,
     OsitoPolar.Analytics.Service.Application.ACL.Services.WorkOrdersHttpFacade>(client =>
@@ -109,7 +112,7 @@ builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.AC
     client.BaseAddress = new Uri(workOrdersUrl);
     client.Timeout = TimeSpan.FromSeconds(30);
     client.DefaultRequestHeaders.Add("User-Agent", "Analytics-Service/1.0");
-}).AddHttpMessageHandler<ServiceTokenHandler>();
+}).AddOsitoResilience().AddHttpMessageHandler<ServiceTokenHandler>();
 
 builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.ACL.ISubscriptionsContextFacade,
     OsitoPolar.Analytics.Service.Application.ACL.Services.SubscriptionsHttpFacade>(client =>
@@ -119,7 +122,7 @@ builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.AC
     client.BaseAddress = new Uri(subscriptionsUrl);
     client.Timeout = TimeSpan.FromSeconds(30);
     client.DefaultRequestHeaders.Add("User-Agent", "Analytics-Service/1.0");
-}).AddHttpMessageHandler<ServiceTokenHandler>();
+}).AddOsitoResilience().AddHttpMessageHandler<ServiceTokenHandler>();
 
 // ===========================
 // MassTransit + RabbitMQ Configuration
@@ -171,6 +174,10 @@ builder.Services.AddSwaggerGen(options =>
     options.EnableAnnotations();
 });
 
+builder.Services.AddOsitoHealth().AddDbContextReadyCheck<AnalyticsDbContext>();
+
+builder.Services.AddLookupCache();
+
 var app = builder.Build();
 
 // Verify database connection on startup
@@ -204,6 +211,7 @@ app.UseRequestAuthorization();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapOsitoHealth();
 
 Console.WriteLine("🚀 Analytics Service running on port 5008");
 
