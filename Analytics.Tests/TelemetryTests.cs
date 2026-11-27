@@ -348,7 +348,7 @@ public class TelemetryControllerTests
         var cache = new MemoryCache(new MemoryCacheOptions());
         var access = new TelemetryAccess(facades, facades, cache);
         var ingest = new TelemetryIngestionService(db.Ctx, Options.Create(new TelemetryOptions()), new TestClock(Now));
-        var c = new TelemetryController(ingest, access, Options.Create(new TelemetryOptions()))
+        var c = new TelemetryController(ingest, access, Options.Create(new TelemetryOptions()), new FakeObservedPublisher())
         { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
         if (caller != null) c.HttpContext.Items["User"] = caller;
         return (c, facades, db);
