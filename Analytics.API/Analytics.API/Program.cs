@@ -104,26 +104,6 @@ builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.AC
     client.DefaultRequestHeaders.Add("User-Agent", "Analytics-Service/1.0");
 }).AddOsitoResilience().AddHttpMessageHandler<ServiceTokenHandler>();
 
-builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.ACL.IWorkOrdersContextFacade,
-    OsitoPolar.Analytics.Service.Application.ACL.Services.WorkOrdersHttpFacade>(client =>
-{
-    var workOrdersUrl = builder.Configuration["ServiceUrls:WorkOrdersService"]
-        ?? throw new InvalidOperationException("WorkOrdersService URL not configured");
-    client.BaseAddress = new Uri(workOrdersUrl);
-    client.Timeout = TimeSpan.FromSeconds(30);
-    client.DefaultRequestHeaders.Add("User-Agent", "Analytics-Service/1.0");
-}).AddOsitoResilience().AddHttpMessageHandler<ServiceTokenHandler>();
-
-builder.Services.AddHttpClient<OsitoPolar.Analytics.Service.Shared.Interfaces.ACL.ISubscriptionsContextFacade,
-    OsitoPolar.Analytics.Service.Application.ACL.Services.SubscriptionsHttpFacade>(client =>
-{
-    var subscriptionsUrl = builder.Configuration["ServiceUrls:SubscriptionsService"]
-        ?? throw new InvalidOperationException("SubscriptionsService URL not configured");
-    client.BaseAddress = new Uri(subscriptionsUrl);
-    client.Timeout = TimeSpan.FromSeconds(30);
-    client.DefaultRequestHeaders.Add("User-Agent", "Analytics-Service/1.0");
-}).AddOsitoResilience().AddHttpMessageHandler<ServiceTokenHandler>();
-
 // ===========================
 // MassTransit + RabbitMQ Configuration
 // ===========================
@@ -160,6 +140,7 @@ builder.Services.AddControllers(options =>
 {
     options.Conventions.Add(new KebabCaseRouteNamingConvention());
 });
+OsitoPolar.Analytics.Service.Shared.Contracts.ApiContractExtensions.AddApiContract(builder.Services);
 
 // Swagger/OpenAPI
 builder.Services.AddEndpointsApiExplorer();
@@ -203,6 +184,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+OsitoPolar.Analytics.Service.Shared.Contracts.ApiContractExtensions.UseApiExceptionHandler(app);
 app.UseCors("AllowAllPolicy");
 
 // JWT Authorization Middleware - validates tokens and sets HttpContext.Items["User"]

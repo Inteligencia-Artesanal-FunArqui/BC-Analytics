@@ -107,7 +107,7 @@ public class AdvancedAnalyticsController : ControllerBase
         catch (Exception ex)
         {
             Console.WriteLine($"[AdvancedAnalytics] Error calculating health: {ex.Message}");
-            return BadRequest(new { message = ex.Message });
+            return BadRequest(new { message = "The request could not be completed." });
         }
     }
 
@@ -157,7 +157,7 @@ public class AdvancedAnalyticsController : ControllerBase
         catch (Exception ex)
         {
             Console.WriteLine($"[AdvancedAnalytics] Error calculating costs: {ex.Message}");
-            return BadRequest(new { message = ex.Message });
+            return BadRequest(new { message = "The request could not be completed." });
         }
     }
 }

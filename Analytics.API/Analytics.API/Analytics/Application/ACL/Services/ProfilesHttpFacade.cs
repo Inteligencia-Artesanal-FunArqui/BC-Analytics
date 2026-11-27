@@ -27,7 +27,7 @@ public class ProfilesHttpFacade : IProfilesContextFacade
         {
             _logger.LogInformation("Fetching total users count from Profiles Service");
 
-            var response = await _httpClient.GetAsync("/api/v1/profiles/stats/total-users");
+            var response = await _httpClient.GetAsync("/api/v1/profiles/acl/stats/total-users");
 
             if (!response.IsSuccessStatusCode)
             {
@@ -56,7 +56,7 @@ public class ProfilesHttpFacade : IProfilesContextFacade
         {
             _logger.LogInformation("Fetching total owners count from Profiles Service");
 
-            var response = await _httpClient.GetAsync("/api/v1/profiles/stats/total-owners");
+            var response = await _httpClient.GetAsync("/api/v1/profiles/acl/stats/total-owners");
 
             if (!response.IsSuccessStatusCode)
             {
@@ -80,7 +80,7 @@ public class ProfilesHttpFacade : IProfilesContextFacade
         {
             _logger.LogInformation("Fetching total providers count from Profiles Service");
 
-            var response = await _httpClient.GetAsync("/api/v1/profiles/stats/total-providers");
+            var response = await _httpClient.GetAsync("/api/v1/profiles/acl/stats/total-providers");
 
             if (!response.IsSuccessStatusCode)
             {
@@ -104,7 +104,7 @@ public class ProfilesHttpFacade : IProfilesContextFacade
         {
             _logger.LogInformation("Fetching total technicians count from Profiles Service");
 
-            var response = await _httpClient.GetAsync("/api/v1/profiles/stats/total-technicians");
+            var response = await _httpClient.GetAsync("/api/v1/profiles/acl/stats/total-technicians");
 
             if (!response.IsSuccessStatusCode)
             {

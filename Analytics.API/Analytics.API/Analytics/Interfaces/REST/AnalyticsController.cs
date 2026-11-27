@@ -139,7 +139,8 @@ public class AnalyticsController : ControllerBase
         }
         catch (Exception ex)
         {
-            return BadRequest(new { message = ex.Message });
+            HttpContext.RequestServices.GetService<ILogger<AnalyticsController>>()?.LogError(ex, "Request failed");
+            return BadRequest(new { message = "The request could not be completed." });
         }
     }
 
@@ -211,7 +212,8 @@ public class AnalyticsController : ControllerBase
         }
         catch (Exception ex)
         {
-            return BadRequest(new { message = ex.Message });
+            HttpContext.RequestServices.GetService<ILogger<AnalyticsController>>()?.LogError(ex, "Request failed");
+            return BadRequest(new { message = "The request could not be completed." });
         }
     }
 
@@ -306,7 +308,8 @@ public class AnalyticsController : ControllerBase
         }
         catch (Exception ex)
         {
-            return BadRequest(new { message = ex.Message });
+            HttpContext.RequestServices.GetService<ILogger<AnalyticsController>>()?.LogError(ex, "Request failed");
+            return BadRequest(new { message = "The request could not be completed." });
         }
     }
 }
