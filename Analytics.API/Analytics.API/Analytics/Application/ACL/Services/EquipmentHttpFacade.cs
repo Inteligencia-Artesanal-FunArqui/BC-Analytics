@@ -96,7 +96,7 @@ public class EquipmentHttpFacade : IEquipmentContextFacade
         {
             _logger.LogInformation("Fetching Equipment {EquipmentId} from Equipment Service", equipmentId);
 
-            var response = await _httpClient.GetAsync($"/api/v1/equipment/{equipmentId}");
+            var response = await _httpClient.GetAsync($"/api/v1/equipments/{equipmentId}");
 
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
             {
