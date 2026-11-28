@@ -6,7 +6,7 @@
 /// </summary>
 public class UnifiedReadingResource
 {
-    public int Id { get; set; }
+    public long Id { get; set; }
     public int EquipmentId { get; set; }
     public string Type { get; set; } = string.Empty; // "temperature", "energy"
     public decimal Value { get; set; }

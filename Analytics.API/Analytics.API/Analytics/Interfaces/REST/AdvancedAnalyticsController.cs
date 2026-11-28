@@ -2,7 +2,7 @@ using System.Net.Mime;
 using Microsoft.AspNetCore.Mvc;
 using Swashbuckle.AspNetCore.Annotations;
 using OsitoPolar.Analytics.Service.Domain.Model.Aggregates;
-using OsitoPolar.Analytics.Service.Domain.Repositories;
+using OsitoPolar.Analytics.Service.Telemetry.Application;
 using User = OsitoPolar.Analytics.Service.Shared.Domain.Model.User;
 using OsitoPolar.Analytics.Service.Shared.Interfaces.ACL;
 using OsitoPolar.Analytics.Service.Infrastructure.Pipeline.Middleware.Attributes;
@@ -11,7 +11,7 @@ namespace OsitoPolar.Analytics.Service.Interfaces.REST;
 
 /// <summary>
 /// Advanced Analytics Controller
-/// Provides health scores, anomaly detection, cost analysis, and maintenance forecasts
+/// Provides health scores and cost analysis (anomalies, forecast and maintenance-forecast are served by Ml.Interfaces.MlController)
 /// </summary>
 [Authorize]
 [ApiController]
@@ -20,16 +20,16 @@ namespace OsitoPolar.Analytics.Service.Interfaces.REST;
 [SwaggerTag("Advanced Analytics - Health, Anomalies, Costs, Maintenance")]
 public class AdvancedAnalyticsController : ControllerBase
 {
-    private readonly IAnalyticsRepository _analyticsRepository;
+    private readonly TelemetrySeriesSource _series;
     private readonly IEquipmentContextFacade _equipmentFacade;
     private readonly IProfilesContextFacade _profilesFacade;
 
     public AdvancedAnalyticsController(
-        IAnalyticsRepository analyticsRepository,
+        TelemetrySeriesSource series,
         IEquipmentContextFacade equipmentFacade,
         IProfilesContextFacade profilesFacade)
     {
-        _analyticsRepository = analyticsRepository;
+        _series = series;
         _equipmentFacade = equipmentFacade;
         _profilesFacade = profilesFacade;
     }
@@ -92,12 +92,8 @@ public class AdvancedAnalyticsController : ControllerBase
 
         try
         {
-            var cutoff = DateTimeOffset.UtcNow.AddDays(-days);
-            var readings = await _analyticsRepository.FindTemperatureReadingsByDateRangeAsync(
-                equipmentId,
-                cutoff,
-                DateTimeOffset.UtcNow
-            );
+            // Reads the B4 telemetry tables (the legacy temperature tables no longer receive data).
+            var readings = await _series.GetTemperaturesAsync(equipmentId, days, HttpContext.RequestAborted);
 
             var readingsList = readings.ToList();
             var health = EquipmentAnalytics.CalculateHealth(readingsList);
@@ -107,46 +103,7 @@ public class AdvancedAnalyticsController : ControllerBase
         catch (Exception ex)
         {
             Console.WriteLine($"[AdvancedAnalytics] Error calculating health: {ex.Message}");
-            return BadRequest(new { message = ex.Message });
-        }
-    }
-
-    /// <summary>
-    /// Detect temperature anomalies
-    /// </summary>
-    [HttpGet("{equipmentId:int}/anomalies")]
-    [SwaggerOperation(
-        Summary = "Detect Temperature Anomalies",
-        Description = "Detects unusual temperature patterns like door open, compressor failure, or power outage",
-        OperationId = "DetectAnomalies")]
-    [SwaggerResponse(StatusCodes.Status200OK, "Anomaly detection complete")]
-    [SwaggerResponse(StatusCodes.Status404NotFound, "Equipment not found")]
-    [SwaggerResponse(StatusCodes.Status403Forbidden, "Access denied")]
-    public async Task<IActionResult> DetectAnomalies(
-        int equipmentId,
-        [FromQuery] int hours = 24)
-    {
-        var (error, _, _) = await VerifyOwnership(equipmentId);
-        if (error != null) return error;
-
-        try
-        {
-            var tempRange = await _equipmentFacade.GetEquipmentOptimalTemperatureRange(equipmentId);
-            var readings = await _analyticsRepository.FindTemperatureReadingsByEquipmentIdAsync(equipmentId, hours);
-
-            var readingsList = readings.ToList();
-            var anomaly = EquipmentAnalytics.DetectAnomalies(
-                readingsList,
-                tempRange!.Value.minTemp,
-                tempRange.Value.maxTemp
-            );
-
-            return Ok(anomaly);
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[AdvancedAnalytics] Error detecting anomalies: {ex.Message}");
-            return BadRequest(new { message = ex.Message });
+            return BadRequest(new { message = "The request could not be completed." });
         }
     }
 
@@ -171,23 +128,15 @@ public class AdvancedAnalyticsController : ControllerBase
 
         try
         {
-            // Current period
-            var currentStart = DateTimeOffset.UtcNow.AddDays(-days);
-            var currentReadings = await _analyticsRepository.FindEnergyReadingsByEquipmentIdAsync(
-                equipmentId,
-                days * 24
-            );
-
-            // Previous period
-            var previousStart = currentStart.AddDays(-days);
-            var previousReadings = (await _analyticsRepository.FindEnergyReadingsByEquipmentIdAsync(
-                equipmentId,
-                days * 24 * 2
-            )).Where(r => r.Timestamp < currentStart);
+            days = Math.Clamp(days, 1, TelemetryLimits.MaxDays);
+            var now = _series.UtcNow;
+            var currentStart = now.AddDays(-days);
+            var currentReadings = await _series.GetEnergyAsync(equipmentId, currentStart, now.AddHours(1), HttpContext.RequestAborted);
+            var previousReadings = await _series.GetEnergyAsync(equipmentId, currentStart.AddDays(-days), currentStart, HttpContext.RequestAborted);
 
             var costAnalysis = EquipmentAnalytics.CalculateCosts(
-                currentReadings.ToList(),
-                previousReadings.ToList(),
+                currentReadings,
+                previousReadings,
                 rate
             );
 
@@ -196,51 +145,7 @@ public class AdvancedAnalyticsController : ControllerBase
         catch (Exception ex)
         {
             Console.WriteLine($"[AdvancedAnalytics] Error calculating costs: {ex.Message}");
-            return BadRequest(new { message = ex.Message });
-        }
-    }
-
-    /// <summary>
-    /// Get maintenance forecast
-    /// </summary>
-    [HttpGet("{equipmentId:int}/maintenance-forecast")]
-    [SwaggerOperation(
-        Summary = "Get Maintenance Forecast",
-        Description = "Predicts maintenance needs using temperature variance, trends, and equipment age (rule-based, no ML)",
-        OperationId = "GetMaintenanceForecast")]
-    [SwaggerResponse(StatusCodes.Status200OK, "Forecast calculated")]
-    [SwaggerResponse(StatusCodes.Status404NotFound, "Equipment not found")]
-    [SwaggerResponse(StatusCodes.Status403Forbidden, "Access denied")]
-    public async Task<IActionResult> GetMaintenanceForecast(
-        int equipmentId,
-        [FromQuery] int days = 30)
-    {
-        var (error, _, _) = await VerifyOwnership(equipmentId);
-        if (error != null) return error;
-
-        try
-        {
-            var equipmentData = await _equipmentFacade.GetEquipmentMaintenanceData(equipmentId);
-            var cutoff = DateTimeOffset.UtcNow.AddDays(-days);
-            var readings = await _analyticsRepository.FindTemperatureReadingsByDateRangeAsync(
-                equipmentId,
-                cutoff,
-                DateTimeOffset.UtcNow
-            );
-
-            var forecast = EquipmentAnalytics.ForecastMaintenance(
-                readings.ToList(),
-                equipmentData!.Value.installationDate,
-                equipmentData.Value.minTemp,
-                equipmentData.Value.maxTemp
-            );
-
-            return Ok(forecast);
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[AdvancedAnalytics] Error forecasting maintenance: {ex.Message}");
-            return BadRequest(new { message = ex.Message });
+            return BadRequest(new { message = "The request could not be completed." });
         }
     }
 }

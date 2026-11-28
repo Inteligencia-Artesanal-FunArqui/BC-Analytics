@@ -1,3 +1,4 @@
+using OsitoPolar.Shared.Caching;
 using System.Net.Http.Json;
 using OsitoPolar.Analytics.Service.Shared.Interfaces.ACL;
 
@@ -9,11 +10,13 @@ namespace OsitoPolar.Analytics.Service.Application.ACL.Services;
 /// </summary>
 public class ProfilesHttpFacade : IProfilesContextFacade
 {
+    private readonly LookupCache? _lookups;
     private readonly HttpClient _httpClient;
     private readonly ILogger<ProfilesHttpFacade> _logger;
 
-    public ProfilesHttpFacade(HttpClient httpClient, ILogger<ProfilesHttpFacade> logger)
+    public ProfilesHttpFacade(HttpClient httpClient, ILogger<ProfilesHttpFacade> logger, LookupCache? lookups = null)
     {
+        _lookups = lookups;
         _httpClient = httpClient;
         _logger = logger;
     }
@@ -24,7 +27,7 @@ public class ProfilesHttpFacade : IProfilesContextFacade
         {
             _logger.LogInformation("Fetching total users count from Profiles Service");
 
-            var response = await _httpClient.GetAsync("/api/v1/profiles/stats/total-users");
+            var response = await _httpClient.GetAsync("/api/v1/profiles/acl/stats/total-users");
 
             if (!response.IsSuccessStatusCode)
             {
@@ -53,7 +56,7 @@ public class ProfilesHttpFacade : IProfilesContextFacade
         {
             _logger.LogInformation("Fetching total owners count from Profiles Service");
 
-            var response = await _httpClient.GetAsync("/api/v1/profiles/stats/total-owners");
+            var response = await _httpClient.GetAsync("/api/v1/profiles/acl/stats/total-owners");
 
             if (!response.IsSuccessStatusCode)
             {
@@ -77,7 +80,7 @@ public class ProfilesHttpFacade : IProfilesContextFacade
         {
             _logger.LogInformation("Fetching total providers count from Profiles Service");
 
-            var response = await _httpClient.GetAsync("/api/v1/profiles/stats/total-providers");
+            var response = await _httpClient.GetAsync("/api/v1/profiles/acl/stats/total-providers");
 
             if (!response.IsSuccessStatusCode)
             {
@@ -101,7 +104,7 @@ public class ProfilesHttpFacade : IProfilesContextFacade
         {
             _logger.LogInformation("Fetching total technicians count from Profiles Service");
 
-            var response = await _httpClient.GetAsync("/api/v1/profiles/stats/total-technicians");
+            var response = await _httpClient.GetAsync("/api/v1/profiles/acl/stats/total-technicians");
 
             if (!response.IsSuccessStatusCode)
             {
@@ -200,7 +203,10 @@ public class ProfilesHttpFacade : IProfilesContextFacade
         }
     }
 
-    public async Task<int> FetchOwnerIdByUserId(int userId)
+    public Task<int> FetchOwnerIdByUserId(int userId) =>
+        LookupCache.Cached(_lookups, $"ProfilesHttpFacade:FetchOwnerIdByUserId:{userId}", () => FetchOwnerIdByUserIdCore(userId));
+
+    private async Task<int> FetchOwnerIdByUserIdCore(int userId)
     {
         try
         {
@@ -231,7 +237,10 @@ public class ProfilesHttpFacade : IProfilesContextFacade
         }
     }
 
-    public async Task<int> FetchProviderIdByUserId(int userId)
+    public Task<int> FetchProviderIdByUserId(int userId) =>
+        LookupCache.Cached(_lookups, $"ProfilesHttpFacade:FetchProviderIdByUserId:{userId}", () => FetchProviderIdByUserIdCore(userId));
+
+    private async Task<int> FetchProviderIdByUserIdCore(int userId)
     {
         try
         {

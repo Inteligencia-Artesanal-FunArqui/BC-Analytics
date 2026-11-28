@@ -1,12 +1,13 @@
+using System.Text.Json;
 using OsitoPolar.Analytics.Service.Shared.Domain.Model;
-using OsitoPolar.Analytics.Service.Shared.Infrastructure.Pipeline.Middleware.Attributes;
 using OsitoPolar.Analytics.Service.Shared.Infrastructure.Tokens.JWT.Services;
 
 namespace OsitoPolar.Analytics.Service.Shared.Infrastructure.Pipeline.Middleware.Components;
 
 /// <summary>
-/// Middleware to validate JWT tokens and set user context
-/// This middleware validates tokens using the same secret as IAM Service
+/// Validates the bearer token and sets HttpContext.Items["User"].
+/// Endpoints are protected by default: missing/invalid token gives 401
+/// unless the endpoint is marked [AllowAnonymous].
 /// </summary>
 public class RequestAuthorizationMiddleware
 {
@@ -19,65 +20,67 @@ public class RequestAuthorizationMiddleware
 
     public async Task InvokeAsync(HttpContext context, ITokenService tokenService)
     {
-        Console.WriteLine($"[Analytics-Middleware] Processing: {context.Request.Method} {context.Request.Path}");
-
-        // Skip authorization for swagger endpoints
-        var path = context.Request.Path.Value?.ToLower() ?? "";
-        if (path.Contains("/swagger"))
+        var path = context.Request.Path.Value?.ToLowerInvariant() ?? "";
+        if (path.Contains("/swagger") || path == "/health" || path == "/healthz")
         {
-            Console.WriteLine("[Analytics-Middleware] Skipping authorization for swagger endpoints");
             await _next(context);
             return;
         }
 
-        // Check for AllowAnonymous attribute
-        var endpoint = context.GetEndpoint();
-        if (endpoint != null)
+        var principal = await TryReadPrincipal(context, tokenService);
+        if (principal != null)
+            context.Items["User"] = new User(principal.UserId, "", "") { Role = principal.Role };
+
+        if (principal == null && !IsAnonymousAllowed(context))
         {
-            var allowAnonymous = endpoint.Metadata
-                .Any(m => m.GetType() == typeof(AllowAnonymousAttribute) ||
-                          m.GetType() == typeof(Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute));
-
-            if (allowAnonymous)
-            {
-                Console.WriteLine("[Analytics-Middleware] AllowAnonymous found, but still attempting to extract user if token present");
-            }
-        }
-
-        // Always try to extract user from token if present (even for AllowAnonymous endpoints)
-        try
-        {
-            var authHeader = context.Request.Headers["Authorization"].FirstOrDefault();
-            if (!string.IsNullOrEmpty(authHeader) && authHeader.StartsWith("Bearer "))
-            {
-                var token = authHeader.Substring("Bearer ".Length).Trim();
-                Console.WriteLine($"[Analytics-Middleware] Token found: {token.Substring(0, Math.Min(20, token.Length))}...");
-
-                var userId = await tokenService.ValidateToken(token);
-                if (userId != null)
-                {
-                    Console.WriteLine($"[Analytics-Middleware] Token valid for userId: {userId}");
-
-                    // Create a lightweight User object with the extracted ID
-                    // The full user profile will be fetched via ProfilesFacade when needed
-                    var user = new User(userId.Value, "", "");
-                    context.Items["User"] = user;
-                }
-                else
-                {
-                    Console.WriteLine("[Analytics-Middleware] Token validation failed");
-                }
-            }
-            else
-            {
-                Console.WriteLine("[Analytics-Middleware] No valid authorization header found");
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[Analytics-Middleware] Error in authorization: {ex.Message}");
+            await WriteUnauthorized(context);
+            return;
         }
 
         await _next(context);
+    }
+
+    private static async Task<TokenPrincipal?> TryReadPrincipal(HttpContext context, ITokenService tokenService)
+    {
+        var authHeader = context.Request.Headers["Authorization"].FirstOrDefault();
+        if (string.IsNullOrEmpty(authHeader) || !authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var token = authHeader.Substring("Bearer ".Length).Trim();
+        return await tokenService.ValidateTokenPrincipal(token);
+    }
+
+    // The most specific attribute wins: a method-level [Authorize] beats a class-level [AllowAnonymous].
+    private static bool IsAnonymousAllowed(HttpContext context)
+    {
+        var endpoint = context.GetEndpoint();
+        if (endpoint == null)
+            return true; // no endpoint (404 / preflight): nothing to protect
+
+        var decision = false;
+        foreach (var meta in endpoint.Metadata)
+        {
+            var name = meta.GetType().Name;
+            if (name == "AllowAnonymousAttribute" || meta is Microsoft.AspNetCore.Authorization.IAllowAnonymous)
+                decision = true;
+            else if (name == "AuthorizeAttribute" || meta is Microsoft.AspNetCore.Authorization.IAuthorizeData)
+                decision = false;
+        }
+        return decision;
+    }
+
+    private static async Task WriteUnauthorized(HttpContext context)
+    {
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        context.Response.ContentType = "application/problem+json";
+        context.Response.Headers["WWW-Authenticate"] = "Bearer";
+        var problem = new
+        {
+            type = "https://tools.ietf.org/html/rfc9110#section-15.5.2",
+            title = "Unauthorized",
+            status = 401,
+            detail = "A valid bearer token is required."
+        };
+        await context.Response.WriteAsync(JsonSerializer.Serialize(problem));
     }
 }

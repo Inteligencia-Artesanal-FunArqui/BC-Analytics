@@ -1,4 +1,4 @@
-﻿using System.Net.Mime;
+using System.Net.Mime;
 using Microsoft.AspNetCore.Mvc;
 using Swashbuckle.AspNetCore.Annotations;
 using OsitoPolar.Analytics.Service.Domain.Model.Queries;
@@ -9,6 +9,8 @@ using OsitoPolar.Analytics.Service.Domain.Model.Aggregates;
 using OsitoPolar.Analytics.Service.Shared.Interfaces.ACL;
 using User = OsitoPolar.Analytics.Service.Shared.Domain.Model.User;
 using OsitoPolar.Analytics.Service.Infrastructure.Pipeline.Middleware.Attributes;
+using OsitoPolar.Analytics.Service.Telemetry.Application;
+using OsitoPolar.Analytics.Service.Telemetry.Domain;
 
 namespace OsitoPolar.Analytics.Service.Interfaces.REST;
 
@@ -23,16 +25,18 @@ namespace OsitoPolar.Analytics.Service.Interfaces.REST;
 [SwaggerTag("Available Analytics Endpoints")]
 public class AnalyticsController : ControllerBase
 {
-    private readonly IAnalyticsQueryService _analyticsQueryService;
+    private const int MaxOverviewEquipments = 200;
+
+    private readonly TelemetryQueryService _telemetry;
     private readonly IProfilesContextFacade _profilesFacade;
     private readonly IEquipmentContextFacade _equipmentFacade;
 
     public AnalyticsController(
-        IAnalyticsQueryService analyticsQueryService,
+        TelemetryQueryService telemetry,
         IProfilesContextFacade profilesFacade,
         IEquipmentContextFacade equipmentFacade)
     {
-        _analyticsQueryService = analyticsQueryService;
+        _telemetry = telemetry;
         _profilesFacade = profilesFacade;
         _equipmentFacade = equipmentFacade;
     }
@@ -100,48 +104,32 @@ public class AnalyticsController : ControllerBase
 
         try
         {
-            var readings = new List<UnifiedReadingResource>();
-
-            // Get temperature readings
-            if (type == "temperature" || type == "all")
+            var metrics = type switch
             {
-                var tempQuery = new GetTemperatureReadingsQuery(equipmentId, hours);
-                var tempReadings = await _analyticsQueryService.Handle(tempQuery);
-                
-                readings.AddRange(tempReadings.Take(limit).Select(reading => new UnifiedReadingResource
-                {
-                    Id = reading.Id,
-                    EquipmentId = reading.EquipmentId,
-                    Type = "temperature",
-                    Value = reading.Temperature,
-                    Unit = "celsius",
-                    Timestamp = reading.Timestamp,
-                    Status = reading.Status.ToString().ToLower()
-                }));
-            }
+                "all" => TelemetryMetrics.All,
+                "temperature" or "energy" or "door_open" or "defrost" => [type],
+                _ => null
+            };
+            if (metrics is null)
+                return BadRequest(new ProblemDetails { Status = 400, Title = "Invalid type", Detail = "type must be temperature, energy, door_open, defrost or all." });
 
-            // Get energy readings  
-            if (type == "energy" || type == "all")
-            {
-                var energyQuery = new GetEnergyReadingsQuery(equipmentId, hours);
-                var energyReadings = await _analyticsQueryService.Handle(energyQuery);
-                
-                readings.AddRange(energyReadings.Take(limit).Select(reading => new UnifiedReadingResource
-                {
-                    Id = reading.Id,
-                    EquipmentId = reading.EquipmentId,
-                    Type = "energy",
-                    Value = reading.Consumption,
-                    Unit = reading.Unit,
-                    Timestamp = reading.Timestamp,
-                    Status = reading.Status.ToString().ToLower()
-                }));
-            }
+            hours = TelemetryLimits.Hours(hours);
+            limit = TelemetryLimits.Limit(limit);
+            var rows = await _telemetry.GetReadingsAsync(equipmentId, metrics, hours, limit);
 
             var response = new UnifiedReadingResponse
             {
-                Data = readings.OrderByDescending(r => r.Timestamp).Take(limit).ToList(),
-                Total = readings.Count,
+                Data = rows.Select(r => new UnifiedReadingResource
+                {
+                    Id = r.Id,
+                    EquipmentId = r.EquipmentId,
+                    Type = r.Metric,
+                    Value = (decimal)r.Value,
+                    Unit = r.Unit,
+                    Timestamp = new DateTimeOffset(DateTime.SpecifyKind(r.Ts, DateTimeKind.Utc)),
+                    Status = r.Quality ?? "normal"
+                }).ToList(),
+                Total = rows.Count,
                 EquipmentId = equipmentId,
                 Type = type,
                 Period = $"{hours}h"
@@ -151,7 +139,8 @@ public class AnalyticsController : ControllerBase
         }
         catch (Exception ex)
         {
-            return BadRequest(new { message = ex.Message });
+            HttpContext.RequestServices.GetService<ILogger<AnalyticsController>>()?.LogError(ex, "Request failed");
+            return BadRequest(new { message = "The request could not be completed." });
         }
     }
 
@@ -192,22 +181,21 @@ public class AnalyticsController : ControllerBase
 
         try
         {
+            days = TelemetryLimits.Days(days);
             var summaries = new List<AnalyticsSummaryResource>();
 
             if (type == "daily-averages")
             {
-                var query = new GetDailyTemperatureAveragesQuery(equipmentId, days);
-                var dailyAverages = await _analyticsQueryService.Handle(query);
-                
-                summaries.AddRange(dailyAverages.Select(avg => new AnalyticsSummaryResource
+                var daily = await _telemetry.GetDailyTemperatureSummariesAsync(equipmentId, days);
+                summaries.AddRange(daily.Select((d, i) => new AnalyticsSummaryResource
                 {
-                    Id = avg.Id,
-                    EquipmentId = avg.EquipmentId,
-                    Date = avg.Date.ToString("yyyy-MM-dd"),
+                    Id = i + 1,
+                    EquipmentId = equipmentId,
+                    Date = d.Date.ToString("yyyy-MM-dd"),
                     Type = "daily-average",
-                    AverageTemperature = avg.AverageTemperature,
-                    MinTemperature = avg.MinTemperature,
-                    MaxTemperature = avg.MaxTemperature
+                    AverageTemperature = Math.Round((decimal)d.Avg, 2),
+                    MinTemperature = Math.Round((decimal)d.Min, 2),
+                    MaxTemperature = Math.Round((decimal)d.Max, 2)
                 }));
             }
 
@@ -224,7 +212,8 @@ public class AnalyticsController : ControllerBase
         }
         catch (Exception ex)
         {
-            return BadRequest(new { message = ex.Message });
+            HttpContext.RequestServices.GetService<ILogger<AnalyticsController>>()?.LogError(ex, "Request failed");
+            return BadRequest(new { message = "The request could not be completed." });
         }
     }
 
@@ -258,39 +247,60 @@ public class AnalyticsController : ControllerBase
             List<int> equipmentIds;
             if (string.IsNullOrWhiteSpace(ids))
             {
-                // If no IDs provided, use all owner's equipment
                 equipmentIds = userEquipmentIds.ToList();
             }
             else
             {
-                // Parse provided IDs
-                equipmentIds = ids.Split(',', StringSplitOptions.RemoveEmptyEntries)
-                                 .Select(int.Parse)
-                                 .ToList();
+                equipmentIds = new List<int>();
+                foreach (var raw in ids.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    if (!int.TryParse(raw, out var parsed))
+                        return BadRequest(new ProblemDetails { Status = 400, Title = "Invalid ids", Detail = $"'{raw}' is not a valid equipment id." });
+                    equipmentIds.Add(parsed);
+                }
+                equipmentIds = equipmentIds.Distinct().ToList();
 
-                // Verify all requested equipment belongs to the owner
                 var unauthorizedIds = equipmentIds.Where(id => !userEquipmentIds.Contains(id)).ToList();
                 if (unauthorizedIds.Any())
                     return StatusCode(StatusCodes.Status403Forbidden,
                         new { message = $"You don't have permission to view analytics for equipment IDs: {string.Join(", ", unauthorizedIds)}" });
             }
 
+            if (equipmentIds.Count > MaxOverviewEquipments)
+                return BadRequest(new ProblemDetails { Status = 400, Title = "Too many equipments", Detail = $"At most {MaxOverviewEquipments} equipments per overview." });
+
             if (!equipmentIds.Any())
                 return Ok(new { message = "No equipment found for this owner", equipments = new List<object>() });
-            
-            var overview = new {
-                equipments = equipmentIds.Select(id => new {
-                    equipmentId = id,
-                    lastTemperature = 0m, // Would come from latest reading
-                    lastEnergyReading = 0m, // Would come from latest reading  
-                    status = "normal",
-                    lastReadingTime = DateTimeOffset.UtcNow
+
+            var items = new List<(int, (decimal, decimal)?)>();
+            foreach (var id in equipmentIds)
+                items.Add((id, await _equipmentFacade.GetEquipmentOptimalTemperatureRange(id)));
+
+            var rows = await _telemetry.GetOverviewAsync(items.Select(i => (i.Item1, i.Item2 is { } r ? ((decimal, decimal)?)r : null)));
+            var withRange = rows.Where(r => r.TimeInRangePct != null).ToList();
+
+            var overview = new
+            {
+                equipments = rows.Select(r => new
+                {
+                    equipmentId = r.EquipmentId,
+                    lastTemperature = r.LastTemperature,
+                    lastEnergyReading = r.LastEnergy,
+                    status = r.Status,
+                    lastReadingTime = r.LastSeen is { } t ? (DateTimeOffset?)new DateTimeOffset(DateTime.SpecifyKind(t, DateTimeKind.Utc)) : null,
+                    lastSeen = r.LastSeen is { } t2 ? (DateTimeOffset?)new DateTimeOffset(DateTime.SpecifyKind(t2, DateTimeKind.Utc)) : null,
+                    timeInRangePct = r.TimeInRangePct,
+                    readingsCount = r.ReadingsCount
                 }),
-                summary = new {
-                    totalEquipments = equipmentIds.Count,
-                    normalCount = equipmentIds.Count,
-                    warningCount = 0,
-                    criticalCount = 0
+                summary = new
+                {
+                    totalEquipments = rows.Count,
+                    normalCount = rows.Count(r => r.Status == "normal"),
+                    warningCount = rows.Count(r => r.Status == "warning"),
+                    criticalCount = rows.Count(r => r.Status == "critical"),
+                    unknownCount = rows.Count(r => r.Status == "unknown"),
+                    avgTimeInRangePct = withRange.Count > 0 ? Math.Round(withRange.Average(r => r.TimeInRangePct!.Value), 1) : (double?)null,
+                    totalReadings = rows.Sum(r => r.ReadingsCount)
                 }
             };
 
@@ -298,7 +308,8 @@ public class AnalyticsController : ControllerBase
         }
         catch (Exception ex)
         {
-            return BadRequest(new { message = ex.Message });
+            HttpContext.RequestServices.GetService<ILogger<AnalyticsController>>()?.LogError(ex, "Request failed");
+            return BadRequest(new { message = "The request could not be completed." });
         }
     }
 }
